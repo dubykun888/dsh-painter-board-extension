@@ -166,13 +166,14 @@ export async function applyBoardOp(args: {
       await copyFile(sourceAbs, target)
       const relDir = path.relative(boardDir, dir).split(path.sep).join('/')
       const src = relDir === '' ? name : `${relDir}/${name}`
+      const position = nextPosition(manifest.items)
       const copy: BoardItem = {
         ...item,
         id: newItemId(),
         src,
         title: item.title === undefined ? undefined : `${item.title} 副本`,
-        x: item.x + 32,
-        y: item.y + 32,
+        x: position.x,
+        y: position.y,
         z: topZ(manifest.items),
         createdAt: now,
         updatedAt: now,
@@ -253,8 +254,8 @@ export async function applyBoardOp(args: {
         id: newItemId(),
         src: newSrc,
         title: op.title ?? splitExt(name).base,
-        x: (sourceItem?.x ?? fallback.x) + 32,
-        y: (sourceItem?.y ?? fallback.y) + 32,
+        x: fallback.x,
+        y: fallback.y,
         w: op.itemPatch?.w ?? sourceItem?.w ?? 400,
         h: op.itemPatch?.h ?? sourceItem?.h ?? 300,
         rotation: sourceItem?.rotation ?? 0,

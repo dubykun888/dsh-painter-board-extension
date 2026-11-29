@@ -1,6 +1,8 @@
 import React from 'react'
 import { NS, zh, en } from './locale.ts'
 import { BoardController } from './controller.ts'
+import { EditorApi } from './editor-api.ts'
+import { EditorHost } from './editor.tsx'
 import { PainterLauncher } from './launcher.tsx'
 import { PainterTab } from './tab.tsx'
 import { PAINTER_CSS } from './styles.ts'
@@ -76,8 +78,16 @@ export function apply(ctx: any): void {
     },
   }
 
+  const editor = new EditorApi(ctx)
   const createController = (sessionId: string): BoardController =>
     new BoardController({ ctx, sessionId, t })
+
+  ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+    name: 'shell.overlay',
+    id: 'painter.editor',
+    locale: NS,
+    inject: () => ({ editor }),
+  }, EditorHost))
 
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
     name: 'sidebar.panellist',
@@ -107,7 +117,7 @@ export function apply(ctx: any): void {
       name: 'sidebar.right.pane.tab',
       key: TAB_ID,
       locale: NS,
-      inject: () => ({ createController }),
+      inject: () => ({ createController, editor }),
     }, PainterTab))
   })
 }

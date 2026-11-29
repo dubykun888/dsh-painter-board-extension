@@ -7,12 +7,24 @@ DSH 画板插件：工作区多画板、图片预览与排版、文件实时同�
 - 开发/测试环境：WSL Ubuntu 24.04，`~/.local/bin/dsh`（用户前缀安装），测试 profile `painter-dev`
 - **不在 Windows 桌面端 DSH 上安装/测试本插件**
 
-## 构建
+## 当前能力
+
+- 左侧栏「画板」入口 → 对话留在中栏、画板在右 dock tab（方案 C）
+- 一个工作区多画板；`canvas/<board>/canvas.json` + `images/`
+- 外部放入图片自动发现；文件被外部删除时条目置灰并提示「找不到文件」，放回后恢复
+- 图片拖动排版并自动保存；3 秒轮询同步外部同名文件变化
+- 右键图片：编辑 / 复制 / 重命名 / 删除（删除移到画板 `.trash`）
+- 标注编辑器：画笔、箭头、方框、圆圈、裁剪、撤销/重做、缩放；保存回源图（`.history` 备份）或保存并创建副本
+- 导入图片；画板新建/切换/重命名/删除（目前使用 `prompt`/`confirm`）
+
+## 构建与测试
 
 ```bash
 # 在 WSL 中执行（仓库可通过 /mnt/d 访问）
 pnpm install
 pnpm build
+pnpm typecheck
+pnpm test
 ```
 
 > pnpm 11 可能提示 `Ignored build scripts: esbuild`；构建仍可用随包二进制。若遇到 esbuild 无法执行，运行 `pnpm approve-builds` 并允许 esbuild。
@@ -31,6 +43,7 @@ pnpm build
 ```text
 src/shared/   清单、路径、几何等纯函数
 src/host/     工作区解析、画板、文件操作、RPC
-src/client/   侧栏入口、launcher、右 dock tab、画板 UI
+src/client/   侧栏入口、launcher、右 dock tab、画板 UI、标注编辑器
 src/bundle/   ModuleLoader 入口
+tests/        shared 纯函数单元测试（node:test + 类型剥离）
 ```

@@ -1,14 +1,18 @@
 import React from 'react'
 import type { BoardItem, BoardManifest } from '../shared/types.ts'
+import { imageMime } from '../shared/paths.ts'
 import type { BoardController, PainterSnapshot } from './controller.ts'
+import type { EditorApi } from './editor-api.ts'
 
 export function PainterTab(props: any): React.ReactElement {
-  const { sessionId, createController, t, useTabInfo } = props
+  const { sessionId, createController, editor, t, useTabInfo } = props
+  const editorApi: EditorApi = editor
   const tabInfo = typeof useTabInfo === 'function' ? useTabInfo() : undefined
   const controller: BoardController = React.useMemo(() => createController(sessionId), [createController, sessionId])
   const snapshot = React.useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
   const [menuOpen, setMenuOpen] = React.useState(false)
   const [selected, setSelected] = React.useState<string | undefined>(undefined)
+  const [itemMenu, setItemMenu] = React.useState<{ x: number; y: number } | undefined>(undefined)
   const fileInput = React.useRef<HTMLInputElement | null>(null)
   const drag = React.useRef<{ id: string; startX: number; startY: number; x: number; y: number } | null>(null)
   const viewport = React.useRef<HTMLDivElement | null>(null)
@@ -28,6 +32,25 @@ export function PainterTab(props: any): React.ReactElement {
   const missing = new Set(snapshot.manifest?.items
     .filter(item => !snapshot.files.some(file => file.src === item.src))
     .map(item => item.id) ?? [])
+  const selectedItem = snapshot.manifest?.items.find(item => item.id === selected)
+
+  const openEditor = async (item: BoardItem): Promise<void> => {
+    if (missing.has(item.id)) return
+    if (snapshot.boardId === undefined || snapshot.manifest === undefined) return
+    if (imageMime(item.src) === 'image/gif') {
+      window.alert(t('editor.gifUnsupported'))
+      return
+    }
+    const base = controller.baseIdentity
+    const outcome = await editorApi.open({
+      sessionId,
+      boardId: snapshot.boardId,
+      item,
+      manifestRev: base.rev,
+      manifestHash: base.hash,
+    })
+    if (outcome.status === 'saved' || outcome.status === 'copied') await controller.refresh()
+  }
 
   const handleDrop = (event: React.DragEvent): void => {
     event.preventDefault()
@@ -90,6 +113,20 @@ export function PainterTab(props: any): React.ReactElement {
     setMenuOpen(false)
   }
 
+  const renameItem = (item: BoardItem): void => {
+    const current = item.src.split('/').pop() ?? item.src
+    const next = window.prompt(t('menu.rename'), current)
+    if (next !== null && next.trim() !== '' && next.trim() !== current) {
+      void controller.renameItemFile(item.id, next.trim())
+    }
+    setItemMenu(undefined)
+  }
+
+  const deleteItem = (item: BoardItem): void => {
+    if (window.confirm(t('menu.deleteConfirm'))) void controller.trashItem(item.id)
+    setItemMenu(undefined)
+  }
+
   if (snapshot.phase === 'loading' && snapshot.manifest === undefined) {
     return <div className="dp-page"><div className="dp-center">{t('state.loading')}</div></div>
   }
@@ -136,6 +173,9 @@ export function PainterTab(props: any): React.ReactElement {
           )}
         </div>
         <div className="dp-actions">
+          {selectedItem !== undefined && (
+            <button className="dp-btn" onClick={() => void openEditor(selectedItem)}>{t('action.edit')}</button>
+          )}
           <button className="dp-btn" onClick={() => fileInput.current?.click()}>{t('action.import')}</button>
           <button className="dp-btn" onClick={() => void controller.refresh()}>{t('action.refresh')}</button>
           <input
@@ -166,7 +206,7 @@ export function PainterTab(props: any): React.ReactElement {
         className="dp-viewport"
         onDragOver={event => event.preventDefault()}
         onDrop={handleDrop}
-        onPointerDown={() => setSelected(undefined)}
+        onPointerDown={() => { setSelected(undefined); setItemMenu(undefined) }}
       >
         {snapshot.manifest === undefined || snapshot.manifest.items.length === 0 ? (
           <div className="dp-center dp-empty-board">
@@ -185,6 +225,13 @@ export function PainterTab(props: any): React.ReactElement {
                 onPointerDown={event => handlePointerDown(event, item)}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
+                onDoubleClick={() => void openEditor(item)}
+                onContextMenu={event => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  setSelected(item.id)
+                  setItemMenu({ x: event.clientX, y: event.clientY })
+                }}
               >
                 {isMissing || url === undefined
                   ? (
@@ -208,6 +255,32 @@ export function PainterTab(props: any): React.ReactElement {
           })
         )}
       </div>
+
+      {itemMenu !== undefined && selectedItem !== undefined && (
+        <div
+          className="dp-item-menu"
+          style={{ left: itemMenu.x, top: itemMenu.y }}
+          onPointerDown={event => event.stopPropagation()}
+        >
+          <button
+            className="dp-menu-row"
+            disabled={missing.has(selectedItem.id)}
+            onClick={() => { setItemMenu(undefined); void openEditor(selectedItem) }}
+          >{t('menu.edit')}</button>
+          <button
+            className="dp-menu-row"
+            disabled={missing.has(selectedItem.id)}
+            onClick={() => { setItemMenu(undefined); void controller.copyItem(selectedItem.id) }}
+          >{t('menu.copy')}</button>
+          <button
+            className="dp-menu-row"
+            disabled={missing.has(selectedItem.id)}
+            onClick={() => renameItem(selectedItem)}
+          >{t('menu.rename')}</button>
+          <div className="dp-menu-sep" />
+          <button className="dp-menu-row" onClick={() => deleteItem(selectedItem)}>{t('menu.delete')}</button>
+        </div>
+      )}
 
       <div className="dp-status">
         <span>{t('state.items', { count: snapshot.manifest?.items.length ?? 0 })}</span>

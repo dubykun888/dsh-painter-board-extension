@@ -1,5 +1,7 @@
-import type { BoardItem, BoardManifest, BoardSummary, ImageFileEntry } from '../shared/types.ts'
+import type { ApplyOp, BoardItem, BoardManifest, BoardSummary, ImageFileEntry } from '../shared/types.ts'
 import { newItemId, parseManifest, topZ } from '../shared/manifest.ts'
+import { fromBase64, sha256Hex, toArrayBuffer, toBase64 } from './bytes.ts'
+import { painterRpc } from './rpc.ts'
 
 export interface PainterSnapshot {
   phase: 'idle' | 'loading' | 'ready' | 'error'
@@ -36,33 +38,6 @@ const EMPTY: PainterSnapshot = {
   dirty: false,
 }
 
-function fromBase64(data: string): Uint8Array {
-  const binary = atob(data)
-  const bytes = new Uint8Array(binary.length)
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
-  return bytes
-}
-
-function toBase64(bytes: Uint8Array): string {
-  let binary = ''
-  const chunk = 0x8000
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
-  }
-  return btoa(binary)
-}
-
-function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
-  const copy = new Uint8Array(bytes.byteLength)
-  copy.set(bytes)
-  return copy.buffer
-}
-
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', toArrayBuffer(bytes))
-  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')
-}
-
 export class BoardController {
   readonly sessionId: string
   private readonly ctx: any
@@ -93,6 +68,11 @@ export class BoardController {
     return () => this.listeners.delete(listener)
   }
 
+  /** Base identity the editor must send back when saving its image. */
+  get baseIdentity(): { rev: number; hash: string } {
+    return { rev: this.state.manifest?.rev ?? 0, hash: this.baseHash }
+  }
+
   private set(patch: Partial<PainterSnapshot>): void {
     if (this.disposed) return
     this.state = { ...this.state, ...patch }
@@ -104,17 +84,8 @@ export class BoardController {
     this.set({ phase: 'error', error: message, saving: false })
   }
 
-  private async rpc(endpoint: string, payload: unknown): Promise<any> {
-    const connection = this.ctx.get?.('connection') ?? this.ctx.connection
-    const result = await connection.rpc.call('/api', `painter/${endpoint}`, payload)
-    if (result === null || typeof result !== 'object' || result.ok !== true) {
-      throw new Error(result?.error?.message ?? 'RPC failed')
-    }
-    return result.value
-  }
-
   private async readText(src: string, boardId: string): Promise<{ text: string; bytes: Uint8Array }> {
-    const value = await this.rpc('readFile', { sessionId: this.sessionId, boardId, src })
+    const value = await painterRpc(this.ctx, 'readFile', { sessionId: this.sessionId, boardId, src })
     const bytes = fromBase64(value.data)
     return { text: new TextDecoder().decode(bytes), bytes }
   }
@@ -130,7 +101,7 @@ export class BoardController {
   private async doInit(): Promise<void> {
     this.set({ phase: 'loading', error: undefined })
     try {
-      const result = await this.rpc('init', {
+      const result = await painterRpc(this.ctx, 'init', {
         sessionId: this.sessionId,
         defaultBoardTitle: this.t('board.default'),
       })
@@ -167,7 +138,7 @@ export class BoardController {
   async loadBoard(boardId: string): Promise<void> {
     this.set({ phase: 'loading', error: undefined, conflict: undefined })
     try {
-      const refreshed = await this.rpc('refresh', { sessionId: this.sessionId, boardId })
+      const refreshed = await painterRpc(this.ctx, 'refresh', { sessionId: this.sessionId, boardId })
       this.manifestMtime = refreshed.board?.manifest?.mtimeMs ?? 0
       this.set({ files: Array.isArray(refreshed.files) ? refreshed.files : [] })
       await this.loadManifest(boardId)
@@ -193,7 +164,7 @@ export class BoardController {
     if (this.disposed || !this.visible) return
     const boardId = this.state.boardId
     try {
-      const refreshed = await this.rpc('refresh', { sessionId: this.sessionId, boardId })
+      const refreshed = await painterRpc(this.ctx, 'refresh', { sessionId: this.sessionId, boardId })
       const boards: BoardSummary[] = Array.isArray(refreshed.boards) ? refreshed.boards : this.state.boards
       const nextBoardId = boards.some(board => board.id === this.state.boardId)
         ? this.state.boardId
@@ -319,7 +290,7 @@ export class BoardController {
     try {
       const boardId = this.state.boardId
       if (boardId === undefined) return
-      const value = await this.rpc('readFile', { sessionId: this.sessionId, boardId, src: item.src })
+      const value = await painterRpc(this.ctx, 'readFile', { sessionId: this.sessionId, boardId, src: item.src })
       const bytes = fromBase64(value.data)
       const file = this.state.files.find(entry => entry.src === item.src)
       const mime = item.src.toLowerCase().endsWith('.png') ? 'image/png'
@@ -380,7 +351,7 @@ export class BoardController {
     const seq = this.changeSeq
     this.set({ saving: true, error: undefined })
     try {
-      const result = await this.rpc('apply', {
+      const result = await painterRpc(this.ctx, 'apply', {
         sessionId: this.sessionId,
         boardId,
         baseRev: manifest.rev,
@@ -417,11 +388,11 @@ export class BoardController {
 
   async createBoard(title: string): Promise<void> {
     try {
-      const result = await this.rpc('apply', {
+      const result = await painterRpc(this.ctx, 'apply', {
         sessionId: this.sessionId,
         op: { kind: 'createBoard', title },
       })
-      const boards = await this.rpc('init', { sessionId: this.sessionId })
+      const boards = await painterRpc(this.ctx, 'init', { sessionId: this.sessionId })
       this.set({ boards: boards.boards ?? this.state.boards })
       const boardId = result.boardId ?? result.board?.id
       if (boardId !== undefined) await this.loadBoard(boardId)
@@ -434,7 +405,7 @@ export class BoardController {
     const boardId = this.state.boardId
     if (boardId === undefined) return
     try {
-      const result = await this.rpc('apply', {
+      const result = await painterRpc(this.ctx, 'apply', {
         sessionId: this.sessionId,
         boardId,
         baseRev: this.state.manifest?.rev,
@@ -451,8 +422,8 @@ export class BoardController {
 
   async deleteBoard(boardId: string): Promise<void> {
     try {
-      await this.rpc('apply', { sessionId: this.sessionId, boardId, op: { kind: 'deleteBoard' } })
-      const boards = (await this.rpc('init', { sessionId: this.sessionId })).boards ?? []
+      await painterRpc(this.ctx, 'apply', { sessionId: this.sessionId, boardId, op: { kind: 'deleteBoard' } })
+      const boards = (await painterRpc(this.ctx, 'init', { sessionId: this.sessionId })).boards ?? []
       this.set({ boards })
       const next = boards[0]?.id
       if (next !== undefined) await this.loadBoard(next)
@@ -465,7 +436,7 @@ export class BoardController {
   async importFiles(files: File[], x?: number, y?: number): Promise<void> {
     for (const file of files) {
       const buffer = new Uint8Array(await file.arrayBuffer())
-      const result = await this.rpc('apply', {
+      const result = await painterRpc(this.ctx, 'apply', {
         sessionId: this.sessionId,
         boardId: this.state.boardId,
         baseRev: this.state.manifest?.rev,
@@ -488,27 +459,60 @@ export class BoardController {
         }
       }
     }
-    this.set({ files: (await this.rpc('refresh', { sessionId: this.sessionId, boardId: this.state.boardId })).files ?? [] })
+    this.set({ files: (await painterRpc(this.ctx, 'refresh', { sessionId: this.sessionId, boardId: this.state.boardId })).files ?? [] })
+  }
+
+  private async applyOp(op: ApplyOp): Promise<any> {
+    const result = await painterRpc(this.ctx, 'apply', {
+      sessionId: this.sessionId,
+      boardId: this.state.boardId,
+      baseRev: this.state.manifest?.rev,
+      baseHash: this.baseHash,
+      op,
+    })
+    if (result.status === 'ok') {
+      this.baseHash = result.hash
+      this.set({ manifest: result.manifest, dirty: false, conflict: undefined })
+    } else if (result.status === 'conflict') {
+      this.set({ conflict: result.manifest, saving: false })
+    }
+    return result
+  }
+
+  async copyItem(itemId: string): Promise<void> {
+    try {
+      const result = await this.applyOp({ kind: 'copyItem', itemId })
+      if (result.status !== 'ok') return
+      if (result.file !== undefined) {
+        const item = result.manifest.items.find((candidate: BoardItem) => candidate.src === result.file.src)
+        if (item !== undefined) void this.loadImage(item, this.imageKey(item))
+      }
+      await this.refresh()
+    } catch (error) {
+      this.fail(error)
+    }
+  }
+
+  async renameItemFile(itemId: string, newName: string): Promise<void> {
+    try {
+      const result = await this.applyOp({ kind: 'renameItemFile', itemId, newName })
+      if (result.status === 'ok') await this.refresh()
+    } catch (error) {
+      this.fail(error)
+    }
   }
 
   async trashItem(itemId: string): Promise<void> {
     try {
-      const result = await this.rpc('apply', {
-        sessionId: this.sessionId,
-        boardId: this.state.boardId,
-        baseRev: this.state.manifest?.rev,
-        baseHash: this.baseHash,
-        op: { kind: 'trashItem', itemId },
-      })
+      const result = await this.applyOp({ kind: 'trashItem', itemId })
       if (result.status === 'ok') {
-        this.baseHash = result.hash
         const removed = this.state.manifest?.items.find(item => item.id === itemId)
         if (removed !== undefined) {
           const url = this.imageCache.get(removed.src)?.url
           if (url !== undefined) URL.revokeObjectURL(url)
           this.imageCache.delete(removed.src)
         }
-        this.set({ manifest: result.manifest, dirty: false })
+        await this.refresh()
       }
     } catch (error) {
       this.fail(error)
@@ -528,3 +532,4 @@ export class BoardController {
     this.listeners.clear()
   }
 }
+
