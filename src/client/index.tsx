@@ -1,6 +1,7 @@
 import React from 'react'
 import { NS, zh, en } from './locale.ts'
 import { BoardController } from './controller.ts'
+import { ChatBridge, ChatBridgeSeat } from './chat-bridge.ts'
 import { EditorApi } from './editor-api.ts'
 import { EditorHost } from './editor.tsx'
 import { PainterLauncher } from './launcher.tsx'
@@ -79,8 +80,17 @@ export function apply(ctx: any): void {
   }
 
   const editor = new EditorApi(ctx)
+  const chatBridge = new ChatBridge()
   const createController = (sessionId: string): BoardController =>
     new BoardController({ ctx, sessionId, t })
+
+  ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+    name: 'conversation.input.dock',
+    id: 'painter.chat-bridge',
+    order: 100,
+    locale: NS,
+    inject: () => ({ chatBridge }),
+  }, ChatBridgeSeat))
 
   ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay',
@@ -117,7 +127,7 @@ export function apply(ctx: any): void {
       name: 'sidebar.right.pane.tab',
       key: TAB_ID,
       locale: NS,
-      inject: () => ({ createController, editor }),
+      inject: () => ({ createController, editor, chatBridge }),
     }, PainterTab))
   })
 }

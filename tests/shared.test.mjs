@@ -76,6 +76,14 @@ test('normalizeManifest filters invalid and duplicate items', () => {
   assert.ok(issues.length >= 2)
 })
 
+test('normalizeManifest preserves trimmed text notes', () => {
+  const { manifest } = normalizeManifest({
+    version: 1,
+    items: [{ id: 'n', src: 'images/n.png', note: '  第一行\n第二行  ' }],
+  })
+  assert.equal(manifest.items[0].note, '第一行\n第二行')
+})
+
 test('parseManifest rejects invalid JSON and unsupported versions', () => {
   assert.throws(() => parseManifest('{'))
   assert.throws(() => parseManifest(JSON.stringify({ version: 2 })))

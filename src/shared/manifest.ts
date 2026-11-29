@@ -122,11 +122,15 @@ export function normalizeManifest(raw: unknown, options: NormalizeOptions = {}):
       opacity: finiteNumber(candidate.opacity, 1, 0, 1),
       locked: candidate.locked === true,
       hidden: candidate.hidden === true,
+      note: typeof candidate.note === 'string' && candidate.note.trim() !== ''
+        ? candidate.note.trim().slice(0, 500)
+        : undefined,
       natural,
       createdAt: typeof candidate.createdAt === 'string' ? candidate.createdAt : undefined,
       updatedAt: typeof candidate.updatedAt === 'string' ? candidate.updatedAt : undefined,
     }
     if (item.title === undefined) delete item.title
+    if (item.note === undefined) delete item.note
     if (item.natural === undefined) delete item.natural
     if (item.createdAt === undefined) delete item.createdAt
     if (item.updatedAt === undefined) delete item.updatedAt

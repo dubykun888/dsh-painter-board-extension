@@ -15,6 +15,7 @@ export interface BoardItem {
   opacity?: number
   locked?: boolean
   hidden?: boolean
+  note?: string
   natural?: { width: number; height: number }
   createdAt?: string
   updatedAt?: string

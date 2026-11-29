@@ -440,6 +440,7 @@ export class BoardController {
   }
 
   async importFiles(files: File[], x?: number, y?: number): Promise<void> {
+    let index = 0
     for (const file of files) {
       const buffer = new Uint8Array(await file.arrayBuffer())
       const result = await painterRpc(this.ctx, 'apply', {
@@ -452,8 +453,8 @@ export class BoardController {
           filename: file.name,
           mime: file.type || 'image/png',
           dataBase64: toBase64(buffer),
-          x,
-          y,
+          x: x === undefined ? undefined : x + index * 24,
+          y: y === undefined ? undefined : y + index * 24,
         },
       })
       if (result.status === 'ok') {
@@ -464,6 +465,7 @@ export class BoardController {
           if (item !== undefined) void this.loadImage(item, this.imageKey(item))
         }
       }
+      index += 1
     }
     this.set({ files: (await painterRpc(this.ctx, 'refresh', { sessionId: this.sessionId, boardId: this.state.boardId })).files ?? [] })
   }
@@ -540,6 +542,67 @@ export class BoardController {
     if (manifest === undefined) return
     const lowest = manifest.items.reduce((min, item) => Math.min(min, item.z), 0)
     this.updateItem(itemId, { z: lowest - 1 }, true)
+  }
+
+  private patchItems(patches: Map<string, Partial<BoardItem>>): number {
+    const manifest = this.state.manifest
+    if (manifest === undefined || patches.size === 0) return 0
+    let changed = 0
+    const items = manifest.items.map(item => {
+      const patch = patches.get(item.id)
+      if (patch === undefined) return item
+      changed += 1
+      return { ...item, ...patch }
+    })
+    if (changed === 0) return 0
+    this.changeSeq += 1
+    this.set({ manifest: { ...manifest, items }, dirty: true })
+    this.scheduleSave()
+    return changed
+  }
+
+  alignToGrid(ids: readonly string[]): number {
+    const manifest = this.state.manifest
+    if (manifest === undefined) return 0
+    const size = Math.max(1, Math.round(Number(manifest.grid?.size ?? 8)))
+    const target = ids.length === 0 ? manifest.items : manifest.items.filter(item => ids.includes(item.id))
+    const patches = new Map<string, Partial<BoardItem>>()
+    for (const item of target) {
+      patches.set(item.id, {
+        x: Math.round(item.x / size) * size,
+        y: Math.round(item.y / size) * size,
+      })
+    }
+    return this.patchItems(patches)
+  }
+
+  restoreAspect(ids: readonly string[]): number {
+    const manifest = this.state.manifest
+    if (manifest === undefined) return 0
+    const target = ids.length === 0 ? manifest.items : manifest.items.filter(item => ids.includes(item.id))
+    const patches = new Map<string, Partial<BoardItem>>()
+    for (const item of target) {
+      if (item.natural === undefined || item.natural.width <= 0) continue
+      patches.set(item.id, {
+        h: Math.max(24, Math.min(20_000, Math.round(item.w * item.natural.height / item.natural.width))),
+      })
+    }
+    return this.patchItems(patches)
+  }
+
+  restoreOriginalSize(ids: readonly string[]): number {
+    const manifest = this.state.manifest
+    if (manifest === undefined) return 0
+    const target = ids.length === 0 ? manifest.items : manifest.items.filter(item => ids.includes(item.id))
+    const patches = new Map<string, Partial<BoardItem>>()
+    for (const item of target) {
+      if (item.natural === undefined) continue
+      patches.set(item.id, {
+        w: Math.max(24, Math.min(20_000, Math.round(item.natural.width))),
+        h: Math.max(24, Math.min(20_000, Math.round(item.natural.height))),
+      })
+    }
+    return this.patchItems(patches)
   }
 
   dispose(): void {

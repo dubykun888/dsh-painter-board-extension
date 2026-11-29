@@ -9,9 +9,11 @@ description: 查看、整理 DSH 画板；用户提到画板、图片位置、�
 
 清单 `canvas.json` 的关键字段：
 
-- `items[]`：`id`、`src`（相对画板文件夹）、`x/y`（左上角）、`w/h`（显示尺寸）、`rotation`、`z`、`locked`、`hidden`、`natural`
+- `items[]`：`id`、`src`（相对画板文件夹）、`x/y`（左上角）、`w/h`（显示尺寸）、`rotation`、`z`、`locked`、`hidden`、`note`（文字注释）、`natural`
 - `rev`：每次修改后加 1
 - `updatedAt`：ISO 时间
+
+用户在画板里选中图片后点「加入对话」，画板会把图片路径、显示/原始尺寸和 `note` 写入输入框；你可以据此读取图片。
 
 ## 阅读
 
