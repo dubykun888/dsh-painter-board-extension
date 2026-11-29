@@ -15,6 +15,8 @@ pnpm install
 pnpm build
 ```
 
+> pnpm 11 可能提示 `Ignored build scripts: esbuild`；构建仍可用随包二进制。若遇到 esbuild 无法执行，运行 `pnpm approve-builds` 并允许 esbuild。
+
 产出：
 
 - `lib/index.js` —— Host 半侧（Node ESM）
