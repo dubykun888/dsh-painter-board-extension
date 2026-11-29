@@ -1,0 +1,10 @@
+- insert:
+    - id: painter
+      name: '@local/dsh-painter'
+      config:
+        rootFolder: canvas
+        maxItemsPerBoard: 2000
+        maxImageBytes: 20971520
+        maxEditPixels: 40000000
+        refreshIntervalMs: 3000
+        historyLimit: 20
