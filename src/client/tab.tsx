@@ -15,6 +15,8 @@ export function PainterTab(props: any): React.ReactElement {
   const [itemMenu, setItemMenu] = React.useState<{ x: number; y: number } | undefined>(undefined)
   const fileInput = React.useRef<HTMLInputElement | null>(null)
   const drag = React.useRef<{ id: string; startX: number; startY: number; x: number; y: number } | null>(null)
+  const resize = React.useRef<{ id: string; startX: number; startY: number; w: number; h: number } | null>(null)
+  const rotate = React.useRef<{ id: string; cx: number; cy: number; startAngle: number; startRotation: number } | null>(null)
   const viewport = React.useRef<HTMLDivElement | null>(null)
 
   React.useEffect(() => {
@@ -33,6 +35,10 @@ export function PainterTab(props: any): React.ReactElement {
     .filter(item => !snapshot.files.some(file => file.src === item.src))
     .map(item => item.id) ?? [])
   const selectedItem = snapshot.manifest?.items.find(item => item.id === selected)
+  const visibleItems = (snapshot.manifest?.items ?? [])
+    .filter(item => item.hidden !== true)
+    .slice()
+    .sort((a, b) => a.z - b.z)
 
   const openEditor = async (item: BoardItem): Promise<void> => {
     if (missing.has(item.id)) return
@@ -59,9 +65,10 @@ export function PainterTab(props: any): React.ReactElement {
   }
 
   const handlePointerDown = (event: React.PointerEvent, item: BoardItem): void => {
+    setSelected(item.id)
     if (missing.has(item.id)) return
     event.stopPropagation()
-    setSelected(item.id)
+    if (item.locked) return
     drag.current = {
       id: item.id,
       startX: event.clientX,
@@ -87,6 +94,63 @@ export function PainterTab(props: any): React.ReactElement {
     const current = drag.current
     drag.current = null
     if (current !== null) controller.scheduleSave()
+    ;(event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId)
+  }
+
+  const startResize = (event: React.PointerEvent, item: BoardItem): void => {
+    event.stopPropagation()
+    event.preventDefault()
+    setSelected(item.id)
+    resize.current = { id: item.id, startX: event.clientX, startY: event.clientY, w: item.w, h: item.h }
+    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  }
+
+  const moveResize = (event: React.PointerEvent): void => {
+    const current = resize.current
+    if (current === null) return
+    controller.updateItem(current.id, {
+      w: Math.max(24, Math.round(current.w + event.clientX - current.startX)),
+      h: Math.max(24, Math.round(current.h + event.clientY - current.startY)),
+    })
+  }
+
+  const endResize = (event: React.PointerEvent): void => {
+    if (resize.current !== null) controller.scheduleSave()
+    resize.current = null
+    ;(event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId)
+  }
+
+  const startRotate = (event: React.PointerEvent, item: BoardItem): void => {
+    event.stopPropagation()
+    event.preventDefault()
+    setSelected(item.id)
+    const element = (event.currentTarget as HTMLElement).closest('.dp-item') as HTMLElement | null
+    if (element === null) return
+    const rect = element.getBoundingClientRect()
+    const cx = rect.left + rect.width / 2
+    const cy = rect.top + rect.height / 2
+    rotate.current = {
+      id: item.id,
+      cx,
+      cy,
+      startAngle: Math.atan2(event.clientY - cy, event.clientX - cx),
+      startRotation: item.rotation ?? 0,
+    }
+    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+  }
+
+  const moveRotate = (event: React.PointerEvent): void => {
+    const current = rotate.current
+    if (current === null) return
+    const angle = Math.atan2(event.clientY - current.cy, event.clientX - current.cx)
+    const degrees = current.startRotation + (angle - current.startAngle) * 180 / Math.PI
+    const normalized = ((degrees % 360) + 360) % 360
+    controller.updateItem(current.id, { rotation: Math.round(normalized * 10) / 10 })
+  }
+
+  const endRotate = (event: React.PointerEvent): void => {
+    if (rotate.current !== null) controller.scheduleSave()
+    rotate.current = null
     ;(event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId)
   }
 
@@ -214,14 +278,21 @@ export function PainterTab(props: any): React.ReactElement {
             <div className="dp-muted">{activeBoard?.id ?? ''}</div>
           </div>
         ) : (
-          snapshot.manifest.items.filter(item => item.hidden !== true).map(item => {
+          visibleItems.map(item => {
             const url = controller.imageUrl(item)
             const isMissing = missing.has(item.id)
             return (
               <div
                 key={item.id}
-                className={`dp-item ${selected === item.id ? 'dp-item-selected' : ''} ${isMissing ? 'dp-item-missing' : ''}`}
-                style={{ left: item.x, top: item.y, width: item.w, height: item.h }}
+                className={`dp-item ${selected === item.id ? 'dp-item-selected' : ''} ${isMissing ? 'dp-item-missing' : ''} ${item.locked ? 'dp-item-locked' : ''}`}
+                style={{
+                  left: item.x,
+                  top: item.y,
+                  width: item.w,
+                  height: item.h,
+                  transform: item.rotation === 0 ? undefined : `rotate(${item.rotation}deg)`,
+                  zIndex: selected === item.id ? 1000 : Math.max(1, item.z + 1),
+                }}
                 onPointerDown={event => handlePointerDown(event, item)}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
@@ -250,6 +321,27 @@ export function PainterTab(props: any): React.ReactElement {
                       onLoad={event => controller.measureItem(item, event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)}
                     />
                   )}
+                {item.locked && <div className="dp-lock-badge" aria-hidden="true">🔒</div>}
+                {!isMissing && selected === item.id && !item.locked && (
+                  <>
+                    <div
+                      className="dp-rotate-handle"
+                      role="button"
+                      aria-label="rotate"
+                      onPointerDown={event => startRotate(event, item)}
+                      onPointerMove={moveRotate}
+                      onPointerUp={endRotate}
+                    />
+                    <div
+                      className="dp-resize-handle"
+                      role="button"
+                      aria-label="resize"
+                      onPointerDown={event => startResize(event, item)}
+                      onPointerMove={moveResize}
+                      onPointerUp={endResize}
+                    />
+                  </>
+                )}
               </div>
             )
           })
@@ -277,6 +369,22 @@ export function PainterTab(props: any): React.ReactElement {
             disabled={missing.has(selectedItem.id)}
             onClick={() => renameItem(selectedItem)}
           >{t('menu.rename')}</button>
+          <div className="dp-menu-sep" />
+          <button
+            className="dp-menu-row"
+            onClick={() => {
+              controller.updateItem(selectedItem.id, { locked: !selectedItem.locked }, true)
+              setItemMenu(undefined)
+            }}
+          >{selectedItem.locked ? t('menu.unlock') : t('menu.lock')}</button>
+          <button
+            className="dp-menu-row"
+            onClick={() => { controller.bringToFront(selectedItem.id); setItemMenu(undefined) }}
+          >{t('menu.front')}</button>
+          <button
+            className="dp-menu-row"
+            onClick={() => { controller.sendToBack(selectedItem.id); setItemMenu(undefined) }}
+          >{t('menu.back')}</button>
           <div className="dp-menu-sep" />
           <button className="dp-menu-row" onClick={() => deleteItem(selectedItem)}>{t('menu.delete')}</button>
         </div>

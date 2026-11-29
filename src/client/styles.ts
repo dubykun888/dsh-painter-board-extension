@@ -16,7 +16,7 @@ export const PAINTER_CSS = `
   border-bottom: 0.5px solid var(--dsw-alias-border-l3);
   flex: none;
   position: relative;
-  z-index: 4;
+  z-index: 1600;
 }
 .dp-board-switch { position: relative; min-width: 0; }
 .dp-board-btn {
@@ -46,7 +46,7 @@ export const PAINTER_CSS = `
   border-radius: var(--dsw-radius-md, 8px);
   background: var(--dsw-alias-bg-l1, var(--dsw-alias-bg-base));
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
-  z-index: 20;
+  z-index: 1500;
 }
 .dp-menu-row {
   display: flex;
@@ -89,7 +89,7 @@ export const PAINTER_CSS = `
 .dp-item {
   position: absolute;
   border-radius: 4px;
-  overflow: hidden;
+  overflow: visible;
   cursor: grab;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
   touch-action: none;
@@ -97,8 +97,56 @@ export const PAINTER_CSS = `
 }
 .dp-item:active { cursor: grabbing; }
 .dp-item-selected { outline: 2px solid var(--dsw-alias-brand-primary, #4f8cff); outline-offset: 1px; }
-.dp-item-missing { cursor: default; background: var(--dsw-alias-bg-l2, #f2f2f2); }
-.dp-img { display: block; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
+.dp-item-missing { cursor: default; background: var(--dsw-alias-bg-l2, #f2f2f2); border-radius: 4px; }
+.dp-item-locked { cursor: default; }
+.dp-img { display: block; width: 100%; height: 100%; object-fit: fill; pointer-events: none; border-radius: 4px; }
+.dp-lock-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 1px 4px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.55);
+  font-size: 11px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.dp-rotate-handle {
+  position: absolute;
+  left: 50%;
+  top: -30px;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--dsw-alias-brand-primary, #4f8cff);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  cursor: grab;
+  touch-action: none;
+}
+.dp-rotate-handle::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 14px;
+  width: 1px;
+  height: 14px;
+  background: var(--dsw-alias-brand-primary, #4f8cff);
+}
+.dp-resize-handle {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--dsw-alias-brand-primary, #4f8cff);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  cursor: nwse-resize;
+  touch-action: none;
+}
 .dp-missing-card {
   display: flex;
   flex-direction: column;
@@ -155,7 +203,7 @@ export const PAINTER_CSS = `
 .dp-editor-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: 3000;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -281,7 +329,7 @@ export const PAINTER_CSS = `
 .dp-editor-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-top: 6px; }
 .dp-item-menu {
   position: fixed;
-  z-index: 60;
+  z-index: 2000;
   min-width: 160px;
   padding: 4px;
   border: 0.5px solid var(--dsw-alias-border-l3);

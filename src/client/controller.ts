@@ -523,6 +523,19 @@ export class BoardController {
     return this.state.manifest === undefined ? 0 : topZ(this.state.manifest.items)
   }
 
+  bringToFront(itemId: string): void {
+    const manifest = this.state.manifest
+    if (manifest === undefined) return
+    this.updateItem(itemId, { z: topZ(manifest.items) }, true)
+  }
+
+  sendToBack(itemId: string): void {
+    const manifest = this.state.manifest
+    if (manifest === undefined) return
+    const lowest = manifest.items.reduce((min, item) => Math.min(min, item.z), 0)
+    this.updateItem(itemId, { z: lowest - 1 }, true)
+  }
+
   dispose(): void {
     this.disposed = true
     if (this.saveTimer !== undefined) clearTimeout(this.saveTimer)
