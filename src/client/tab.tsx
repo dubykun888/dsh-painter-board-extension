@@ -13,6 +13,8 @@ export function PainterTab(props: any): React.ReactElement {
   const [menuOpen, setMenuOpen] = React.useState(false)
   const [selected, setSelected] = React.useState<string | undefined>(undefined)
   const [itemMenu, setItemMenu] = React.useState<{ x: number; y: number } | undefined>(undefined)
+  const [boardDialog, setBoardDialog] = React.useState<{ mode: 'create' | 'rename' | 'delete' | 'manage'; boardId?: string } | undefined>(undefined)
+  const [dialogName, setDialogName] = React.useState('')
   const fileInput = React.useRef<HTMLInputElement | null>(null)
   const drag = React.useRef<{ id: string; startX: number; startY: number; x: number; y: number } | null>(null)
   const resize = React.useRef<{ id: string; startX: number; startY: number; w: number; h: number } | null>(null)
@@ -154,27 +156,55 @@ export function PainterTab(props: any): React.ReactElement {
     ;(event.currentTarget as HTMLElement).releasePointerCapture(event.pointerId)
   }
 
-  const newBoard = (): void => {
-    const title = window.prompt(t('board.prompt'), t('board.default'))
-    if (title !== null && title.trim() !== '') void controller.createBoard(title.trim())
+  const openCreateBoard = (): void => {
     setMenuOpen(false)
+    setDialogName(t('board.default'))
+    setBoardDialog({ mode: 'create' })
   }
 
-  const renameBoard = (): void => {
-    if (activeBoard === undefined) return
-    const title = window.prompt(t('board.prompt'), activeBoard.title)
-    if (title !== null && title.trim() !== '') void controller.renameBoard(title.trim())
+  const openRenameBoard = (board = activeBoard): void => {
+    if (board === undefined) return
     setMenuOpen(false)
+    setDialogName(board.title)
+    setBoardDialog({ mode: 'rename', boardId: board.id })
   }
 
-  const deleteBoard = (): void => {
-    if (activeBoard === undefined) return
+  const openDeleteBoard = (board = activeBoard): void => {
+    if (board === undefined) return
     if (boards.length <= 1) {
       window.alert(t('board.deleteNo'))
       return
     }
-    if (window.confirm(t('board.deleteConfirm'))) void controller.deleteBoard(activeBoard.id)
     setMenuOpen(false)
+    setBoardDialog({ mode: 'delete', boardId: board.id })
+  }
+
+  const openManageBoards = (): void => {
+    setMenuOpen(false)
+    setBoardDialog({ mode: 'manage' })
+  }
+
+  const closeBoardDialog = (): void => {
+    setBoardDialog(undefined)
+    setDialogName('')
+  }
+
+  const submitBoardDialog = (): void => {
+    if (boardDialog === undefined) return
+    const name = dialogName.trim()
+    if (boardDialog.mode === 'create') {
+      if (name === '') return
+      void controller.createBoard(name)
+    } else if (boardDialog.mode === 'rename' && boardDialog.boardId !== undefined) {
+      if (name === '') return
+      void controller.renameBoardById(boardDialog.boardId, name)
+    }
+    closeBoardDialog()
+  }
+
+  const confirmDeleteBoard = (): void => {
+    if (boardDialog?.boardId !== undefined) void controller.deleteBoard(boardDialog.boardId)
+    closeBoardDialog()
   }
 
   const renameItem = (item: BoardItem): void => {
@@ -230,9 +260,10 @@ export function PainterTab(props: any): React.ReactElement {
                 </button>
               ))}
               <div className="dp-menu-sep" />
-              <button className="dp-menu-row" onClick={newBoard}>＋ {t('board.new')}</button>
-              <button className="dp-menu-row" onClick={renameBoard}>{t('board.rename')}</button>
-              <button className="dp-menu-row" onClick={deleteBoard}>{t('board.delete')}</button>
+              <button className="dp-menu-row" onClick={openCreateBoard}>＋ {t('board.new')}</button>
+              <button className="dp-menu-row" onClick={() => openRenameBoard(activeBoard)}>{t('board.rename')}</button>
+              <button className="dp-menu-row" onClick={() => openDeleteBoard(activeBoard)}>{t('board.delete')}</button>
+              <button className="dp-menu-row" onClick={openManageBoards}>{t('board.manage')}</button>
             </div>
           )}
         </div>
@@ -396,6 +427,73 @@ export function PainterTab(props: any): React.ReactElement {
         <span className="dp-spacer" />
         {snapshot.saving ? <span>{t('state.saving')}</span> : snapshot.dirty ? <span>{t('state.saving')}</span> : <span>{t('state.saved')}</span>}
       </div>
+
+      {boardDialog !== undefined && (
+        <div className="dp-dialog-backdrop" onPointerDown={closeBoardDialog}>
+          <div className="dp-dialog" role="dialog" aria-modal="true" onPointerDown={event => event.stopPropagation()}>
+            {boardDialog.mode === 'manage'
+              ? (
+                <>
+                  <div className="dp-dialog-title">{t('dialog.manageTitle')}</div>
+                  <div className="dp-board-list">
+                    {boards.map(board => (
+                      <div className="dp-board-row" key={board.id}>
+                        <span className="dp-board-row-title">
+                          {board.title}
+                          {board.id === snapshot.boardId ? ` · ${t('dialog.current')}` : ''}
+                        </span>
+                        <button className="dp-btn" onClick={() => { void controller.loadBoard(board.id); closeBoardDialog() }}>{t('dialog.switch')}</button>
+                        <button className="dp-btn" onClick={() => { setDialogName(board.title); setBoardDialog({ mode: 'rename', boardId: board.id }) }}>{t('board.rename')}</button>
+                        <button className="dp-btn" onClick={() => {
+                          if (boards.length <= 1) { window.alert(t('board.deleteNo')); return }
+                          setBoardDialog({ mode: 'delete', boardId: board.id })
+                        }}>{t('board.delete')}</button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="dp-dialog-actions">
+                    <button className="dp-btn" onClick={openCreateBoard}>＋ {t('board.new')}</button>
+                    <button className="dp-btn" onClick={closeBoardDialog}>{t('dialog.close')}</button>
+                  </div>
+                </>
+              )
+              : boardDialog.mode === 'delete'
+                ? (
+                  <>
+                    <div className="dp-dialog-title">{t('dialog.deleteTitle')}</div>
+                    <div className="dp-muted">
+                      {t('dialog.deleteBody', { title: boards.find(board => board.id === boardDialog.boardId)?.title ?? '' })}
+                    </div>
+                    <div className="dp-dialog-actions">
+                      <button className="dp-btn" onClick={confirmDeleteBoard}>{t('dialog.delete')}</button>
+                      <button className="dp-btn" onClick={closeBoardDialog}>{t('dialog.cancel')}</button>
+                    </div>
+                  </>
+                )
+                : (
+                  <form className="dp-dialog-form" onSubmit={event => { event.preventDefault(); submitBoardDialog() }}>
+                    <div className="dp-dialog-title">{boardDialog.mode === 'create' ? t('dialog.createTitle') : t('dialog.renameTitle')}</div>
+                    <label className="dp-dialog-label">
+                      {t('dialog.name')}
+                      <input
+                        className="dp-dialog-input"
+                        value={dialogName}
+                        maxLength={80}
+                        autoFocus
+                        onChange={event => setDialogName(event.target.value)}
+                      />
+                    </label>
+                    <div className="dp-dialog-actions">
+                      <button type="submit" className="dp-btn" disabled={dialogName.trim() === ''}>
+                        {boardDialog.mode === 'create' ? t('dialog.create') : t('dialog.save')}
+                      </button>
+                      <button type="button" className="dp-btn" onClick={closeBoardDialog}>{t('dialog.cancel')}</button>
+                    </div>
+                  </form>
+                )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

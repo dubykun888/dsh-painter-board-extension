@@ -402,18 +402,22 @@ export class BoardController {
   }
 
   async renameBoard(title: string): Promise<void> {
-    const boardId = this.state.boardId
-    if (boardId === undefined) return
+    if (this.state.boardId === undefined) return
+    await this.renameBoardById(this.state.boardId, title)
+  }
+
+  async renameBoardById(boardId: string, title: string): Promise<void> {
     try {
       const result = await painterRpc(this.ctx, 'apply', {
         sessionId: this.sessionId,
         boardId,
-        baseRev: this.state.manifest?.rev,
-        baseHash: this.baseHash,
         op: { kind: 'renameBoard', title },
       })
       if (result.status === 'ok') {
-        this.set({ manifest: result.manifest, boards: this.state.boards.map(board => board.id === boardId ? { ...board, title } : board) })
+        this.set({
+          boards: this.state.boards.map(board => board.id === boardId ? { ...board, title } : board),
+          ...(boardId === this.state.boardId ? { manifest: result.manifest } : {}),
+        })
       }
     } catch (error) {
       this.fail(error)
@@ -422,9 +426,11 @@ export class BoardController {
 
   async deleteBoard(boardId: string): Promise<void> {
     try {
+      const wasActive = boardId === this.state.boardId
       await painterRpc(this.ctx, 'apply', { sessionId: this.sessionId, boardId, op: { kind: 'deleteBoard' } })
       const boards = (await painterRpc(this.ctx, 'init', { sessionId: this.sessionId })).boards ?? []
       this.set({ boards })
+      if (!wasActive) return
       const next = boards[0]?.id
       if (next !== undefined) await this.loadBoard(next)
       else this.set({ boardId: undefined, manifest: undefined, files: [], phase: 'ready' })
